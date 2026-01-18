@@ -1,30 +1,27 @@
 import { useLocation } from "wouter";
 import { Layout } from "@/components/layout";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { Play, Pause, Mic, Send, RotateCcw, Volume2 } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 
 interface Message {
-  id: string;
-  role: "assistant" | "user";
-  text: string;
+  id: number;
+  role: string;
+  content: string;
   isAudioPlaying?: boolean;
 }
 
 export default function Result() {
   const [, setLocation] = useLocation();
   const searchParams = new URLSearchParams(window.location.search);
+  const conversationId = searchParams.get("conversationId");
   const mode = searchParams.get("mode") || "document";
   
-  const initialContent = mode === "document" 
-    ? "The letter says: 'Dear Resident, We are writing to inform you about the upcoming maintenance work scheduled for your building next Tuesday. Please ensure all vehicles are removed from the front driveway by 8 AM.'"
-    : "I see a bright modern office space. There is a wooden desk directly in front of you with a laptop and a coffee cup. To your right, there is a large window with sunlight streaming in. There is a potted plant in the far left corner.";
-
-  const [messages, setMessages] = useState<Message[]>([
-    { id: "1", role: "assistant", text: initialContent, isAudioPlaying: false }
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [inputValue, setInputValue] = useState("");
   const [isListening, setIsListening] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSending, setIsSending] = useState(false);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -36,21 +33,42 @@ export default function Result() {
     scrollToBottom();
   }, [messages]);
 
-  // Auto-speak the first message on load
   useEffect(() => {
-    const timer = setTimeout(() => {
-       speak(initialContent, "1");
-    }, 1000);
-    return () => {
-      clearTimeout(timer);
-      window.speechSynthesis.cancel();
-    };
-  }, []);
+    if (conversationId) {
+      fetchConversation();
+    }
+  }, [conversationId]);
 
-  const speak = (text: string, id: string) => {
+  useEffect(() => {
+    if (messages.length > 0) {
+      const firstMessage = messages[0];
+      if (firstMessage.role === "assistant") {
+        const timer = setTimeout(() => {
+          speak(firstMessage.content, firstMessage.id);
+        }, 1000);
+        return () => {
+          clearTimeout(timer);
+          window.speechSynthesis.cancel();
+        };
+      }
+    }
+  }, [messages.length > 0]);
+
+  const fetchConversation = async () => {
+    try {
+      const response = await fetch(`/api/conversations/${conversationId}`);
+      const data = await response.json();
+      setMessages(data.messages || []);
+      setIsLoading(false);
+    } catch (error) {
+      console.error("Failed to fetch conversation:", error);
+      setIsLoading(false);
+    }
+  };
+
+  const speak = (text: string, id: number) => {
     window.speechSynthesis.cancel();
     
-    // Update state to show playing icon
     setMessages(prev => prev.map(m => ({ ...m, isAudioPlaying: m.id === id })));
     
     const utterance = new SpeechSynthesisUtterance(text);
@@ -63,52 +81,117 @@ export default function Result() {
     window.speechSynthesis.speak(utterance);
   };
 
-  const handleSend = () => {
-    if (!inputValue.trim()) return;
+  const handleSend = async () => {
+    if (!inputValue.trim() || !conversationId || isSending) return;
 
-    const userMsg: Message = { id: Date.now().toString(), role: "user", text: inputValue };
-    setMessages(prev => [...prev, userMsg]);
+    const userMessage = inputValue;
     setInputValue("");
+    setIsSending(true);
 
-    // Simulate AI response
-    setTimeout(() => {
-      const responseText = "I can see that clearly. Would you like me to describe any specific details?";
-      const aiMsg: Message = { id: (Date.now() + 1).toString(), role: "assistant", text: responseText };
-      setMessages(prev => [...prev, aiMsg]);
-      speak(responseText, aiMsg.id);
-    }, 1500);
+    setMessages(prev => [...prev, { 
+      id: Date.now(), 
+      role: "user", 
+      content: userMessage 
+    }]);
+
+    try {
+      const response = await fetch(`/api/conversations/${conversationId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: userMessage, role: "user" }),
+      });
+
+      if (!response.ok) throw new Error("Failed to send message");
+
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("No response body");
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let fullResponse = "";
+
+      const assistantMsgId = Date.now() + 1;
+      setMessages(prev => [...prev, { 
+        id: assistantMsgId, 
+        role: "assistant", 
+        content: "" 
+      }]);
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+
+          try {
+            const event = JSON.parse(line.slice(6));
+            if (event.content) {
+              fullResponse += event.content;
+              setMessages(prev => prev.map(m => 
+                m.id === assistantMsgId 
+                  ? { ...m, content: fullResponse }
+                  : m
+              ));
+            }
+            if (event.done) {
+              speak(fullResponse, assistantMsgId);
+            }
+          } catch (e) {
+            // Ignore parse errors
+          }
+        }
+      }
+
+      setIsSending(false);
+    } catch (error) {
+      console.error("Error sending message:", error);
+      setIsSending(false);
+    }
   };
 
   const handleMic = () => {
     setIsListening(true);
-    // Simulate speech-to-text
     setTimeout(() => {
       setIsListening(false);
-      setInputValue("Is there a chair?");
+      setInputValue("Can you explain that in more detail?");
     }, 1500);
   };
+
+  if (isLoading) {
+    return (
+      <Layout showBack showNav={false}>
+        <div className="flex-1 flex items-center justify-center">
+          <p className="text-muted-foreground">Loading...</p>
+        </div>
+      </Layout>
+    );
+  }
 
   return (
     <Layout showBack showNav={false}>
       <div className="flex-1 flex flex-col relative bg-background">
         
-        {/* Chat Header */}
         <div className="px-6 py-4 border-b border-border bg-background/80 backdrop-blur-sm sticky top-0 z-10 flex items-center justify-between">
           <div>
             <h2 className="text-sm font-bold uppercase tracking-widest text-muted-foreground">
               {mode === "document" ? "Reading Document" : "Describing Scene"}
             </h2>
-            <span className="text-xs text-primary font-medium">98% Confidence</span>
+            <span className="text-xs text-primary font-medium">AI Assistant</span>
           </div>
           <button 
-             onClick={() => setLocation("/camera")}
+             onClick={() => setLocation("/camera?mode=" + mode)}
              className="p-2 -mr-2 text-muted-foreground hover:text-foreground"
+             data-testid="button-rescan"
           >
             <RotateCcw className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Messages List */}
         <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-6 pb-32">
           {messages.map((msg) => (
             <motion.div 
@@ -123,20 +206,21 @@ export default function Result() {
                     ? 'bg-secondary text-white rounded-tr-none' 
                     : 'bg-card border border-border text-foreground rounded-tl-none shadow-sm'
                 }`}
+                data-testid={`message-${msg.role}`}
               >
-                {/* Assistant Avatar/Icon */}
                 {msg.role === 'assistant' && (
                   <div className="absolute -top-3 -left-3 w-8 h-8 rounded-full bg-primary border-4 border-background flex items-center justify-center">
                     <div className="w-2 h-2 bg-black rounded-full" />
                   </div>
                 )}
 
-                <p className="text-lg leading-relaxed whitespace-pre-wrap">{msg.text}</p>
+                <p className="text-lg leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                 
                 {msg.role === 'assistant' && (
                   <button 
-                    onClick={() => speak(msg.text, msg.id)}
+                    onClick={() => speak(msg.content, msg.id)}
                     className="absolute -bottom-3 -right-3 w-10 h-10 rounded-full bg-muted border border-border flex items-center justify-center shadow-sm hover:scale-105 active:scale-95 transition-transform"
+                    data-testid="button-play-audio"
                   >
                     {msg.isAudioPlaying ? (
                       <Volume2 className="w-5 h-5 text-primary animate-pulse" />
@@ -151,14 +235,15 @@ export default function Result() {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Input Area */}
         <div className="absolute bottom-0 left-0 right-0 p-4 bg-background border-t border-border z-20">
           <div className="flex items-center gap-3">
             <button 
               onClick={handleMic}
+              disabled={isSending}
               className={`p-4 rounded-full transition-all active:scale-95 ${
                 isListening ? 'bg-primary text-black animate-pulse' : 'bg-muted text-foreground'
               }`}
+              data-testid="button-mic"
             >
               <Mic className="w-6 h-6" />
             </button>
@@ -171,14 +256,16 @@ export default function Result() {
                 onKeyDown={(e) => e.key === 'Enter' && handleSend()}
                 placeholder={isListening ? "Listening..." : "Ask a follow-up question..."}
                 className="bg-transparent border-none outline-none w-full text-lg placeholder:text-muted-foreground/70 h-10"
-                disabled={isListening}
+                disabled={isListening || isSending}
+                data-testid="input-message"
               />
             </div>
 
             <button 
               onClick={handleSend}
-              disabled={!inputValue.trim()}
+              disabled={!inputValue.trim() || isSending}
               className="p-4 rounded-full bg-primary text-primary-foreground disabled:opacity-50 disabled:cursor-not-allowed hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-primary/20"
+              data-testid="button-send"
             >
               <Send className="w-6 h-6 ml-0.5" />
             </button>
