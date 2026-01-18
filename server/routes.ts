@@ -116,6 +116,40 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/text-to-speech", async (req: Request, res: Response) => {
+    try {
+      const { text, voice = "nova" } = req.body;
+
+      if (!text) {
+        return res.status(400).json({ error: "Text is required" });
+      }
+
+      const response = await openai.chat.completions.create({
+        model: "gpt-audio-mini",
+        modalities: ["text", "audio"],
+        audio: { voice, format: "mp3" },
+        messages: [
+          { role: "system", content: "You are a friendly, warm voice assistant. Read the following text in a natural, conversational tone." },
+          { role: "user", content: text },
+        ],
+      });
+
+      const audioData = (response.choices[0]?.message as any)?.audio?.data;
+      
+      if (!audioData) {
+        return res.status(500).json({ error: "No audio generated" });
+      }
+
+      const audioBuffer = Buffer.from(audioData, "base64");
+      res.setHeader("Content-Type", "audio/mpeg");
+      res.setHeader("Content-Length", audioBuffer.length);
+      res.send(audioBuffer);
+    } catch (error) {
+      console.error("TTS error:", error);
+      res.status(500).json({ error: "Failed to generate speech" });
+    }
+  });
+
   app.post("/api/conversations/:id/messages", async (req: Request, res: Response) => {
     try {
       const conversationId = parseInt(req.params.id);

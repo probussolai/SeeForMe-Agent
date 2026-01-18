@@ -1,7 +1,7 @@
 import { useLocation } from "wouter";
 import { Layout } from "@/components/layout";
 import { motion } from "framer-motion";
-import { Play, Pause, Mic, Send, RotateCcw, Volume2 } from "lucide-react";
+import { Play, Pause, Mic, Send, RotateCcw, Volume2, Loader2 } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 
 interface Message {
@@ -9,6 +9,7 @@ interface Message {
   role: string;
   content: string;
   isAudioPlaying?: boolean;
+  isAudioLoading?: boolean;
 }
 
 export default function Result() {
@@ -22,6 +23,8 @@ export default function Result() {
   const [isListening, setIsListening] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const currentPlayingId = useRef<number | null>(null);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -40,19 +43,25 @@ export default function Result() {
   }, [conversationId]);
 
   useEffect(() => {
-    if (messages.length > 0) {
+    if (messages.length > 0 && !isLoading) {
       const firstMessage = messages[0];
       if (firstMessage.role === "assistant") {
         const timer = setTimeout(() => {
           speak(firstMessage.content, firstMessage.id);
-        }, 1000);
-        return () => {
-          clearTimeout(timer);
-          window.speechSynthesis.cancel();
-        };
+        }, 500);
+        return () => clearTimeout(timer);
       }
     }
-  }, [messages.length > 0]);
+  }, [isLoading]);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
+  }, []);
 
   const fetchConversation = async () => {
     try {
@@ -66,19 +75,91 @@ export default function Result() {
     }
   };
 
-  const speak = (text: string, id: number) => {
+  const speak = async (text: string, id: number) => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+
+    setMessages(prev => prev.map(m => ({ 
+      ...m, 
+      isAudioPlaying: false,
+      isAudioLoading: m.id === id 
+    })));
+    currentPlayingId.current = id;
+
+    try {
+      const response = await fetch("/api/text-to-speech", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, voice: "nova" }),
+      });
+
+      if (!response.ok) throw new Error("TTS failed");
+
+      const audioBlob = await response.blob();
+      const audioUrl = URL.createObjectURL(audioBlob);
+      
+      const audio = new Audio(audioUrl);
+      audioRef.current = audio;
+
+      audio.onplay = () => {
+        setMessages(prev => prev.map(m => ({ 
+          ...m, 
+          isAudioPlaying: m.id === id,
+          isAudioLoading: false 
+        })));
+      };
+
+      audio.onended = () => {
+        setMessages(prev => prev.map(m => ({ ...m, isAudioPlaying: false })));
+        URL.revokeObjectURL(audioUrl);
+        currentPlayingId.current = null;
+      };
+
+      audio.onerror = () => {
+        setMessages(prev => prev.map(m => ({ 
+          ...m, 
+          isAudioPlaying: false,
+          isAudioLoading: false 
+        })));
+        fallbackSpeak(text, id);
+      };
+
+      await audio.play();
+    } catch (error) {
+      console.error("TTS error:", error);
+      setMessages(prev => prev.map(m => ({ 
+        ...m, 
+        isAudioLoading: false 
+      })));
+      fallbackSpeak(text, id);
+    }
+  };
+
+  const fallbackSpeak = (text: string, id: number) => {
     window.speechSynthesis.cancel();
-    
-    setMessages(prev => prev.map(m => ({ ...m, isAudioPlaying: m.id === id })));
-    
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = 1;
     utterance.pitch = 1;
+    
+    setMessages(prev => prev.map(m => ({ ...m, isAudioPlaying: m.id === id })));
+    
     utterance.onend = () => {
       setMessages(prev => prev.map(m => ({ ...m, isAudioPlaying: false })));
     };
     
     window.speechSynthesis.speak(utterance);
+  };
+
+  const stopAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    window.speechSynthesis.cancel();
+    setMessages(prev => prev.map(m => ({ ...m, isAudioPlaying: false, isAudioLoading: false })));
+    currentPlayingId.current = null;
   };
 
   const handleSend = async () => {
@@ -88,8 +169,9 @@ export default function Result() {
     setInputValue("");
     setIsSending(true);
 
+    const userMsgId = Date.now();
     setMessages(prev => [...prev, { 
-      id: Date.now(), 
+      id: userMsgId, 
       role: "user", 
       content: userMessage 
     }]);
@@ -139,7 +221,7 @@ export default function Result() {
               ));
             }
             if (event.done) {
-              speak(fullResponse, assistantMsgId);
+              setTimeout(() => speak(fullResponse, assistantMsgId), 300);
             }
           } catch (e) {
             // Ignore parse errors
@@ -166,7 +248,7 @@ export default function Result() {
     return (
       <Layout showBack showNav={false}>
         <div className="flex-1 flex items-center justify-center">
-          <p className="text-muted-foreground">Loading...</p>
+          <Loader2 className="w-8 h-8 animate-spin text-primary" />
         </div>
       </Layout>
     );
@@ -218,12 +300,14 @@ export default function Result() {
                 
                 {msg.role === 'assistant' && (
                   <button 
-                    onClick={() => speak(msg.content, msg.id)}
+                    onClick={() => msg.isAudioPlaying ? stopAudio() : speak(msg.content, msg.id)}
                     className="absolute -bottom-3 -right-3 w-10 h-10 rounded-full bg-muted border border-border flex items-center justify-center shadow-sm hover:scale-105 active:scale-95 transition-transform"
                     data-testid="button-play-audio"
                   >
-                    {msg.isAudioPlaying ? (
-                      <Volume2 className="w-5 h-5 text-primary animate-pulse" />
+                    {msg.isAudioLoading ? (
+                      <Loader2 className="w-5 h-5 text-primary animate-spin" />
+                    ) : msg.isAudioPlaying ? (
+                      <Pause className="w-5 h-5 text-primary" />
                     ) : (
                       <Play className="w-5 h-5 text-foreground ml-0.5" />
                     )}
