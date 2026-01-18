@@ -65,28 +65,24 @@ export default function Home() {
 
         {/* Quick Mode Cards */}
         <div className="grid grid-cols-2 gap-4">
-          <Link href="/camera?mode=document">
-            <a className="bg-card hover:bg-card/80 border border-border p-5 rounded-2xl flex flex-col gap-3 transition-all active:scale-95 group">
-              <div className="w-10 h-10 rounded-full bg-secondary/20 flex items-center justify-center text-secondary group-hover:bg-secondary group-hover:text-white transition-colors">
-                <Type className="w-5 h-5" />
-              </div>
-              <div className="text-left">
-                <span className="block font-bold text-lg">Read Text</span>
-                <span className="text-xs text-muted-foreground">Documents, Signs</span>
-              </div>
-            </a>
+          <Link href="/camera?mode=document" className="bg-card hover:bg-card/80 border border-border p-5 rounded-2xl flex flex-col gap-3 transition-all active:scale-95 group">
+            <div className="w-10 h-10 rounded-full bg-secondary/20 flex items-center justify-center text-secondary group-hover:bg-secondary group-hover:text-white transition-colors">
+              <Type className="w-5 h-5" />
+            </div>
+            <div className="text-left">
+              <span className="block font-bold text-lg">Read Text</span>
+              <span className="text-xs text-muted-foreground">Documents, Signs</span>
+            </div>
           </Link>
 
-          <Link href="/camera?mode=scene">
-            <a className="bg-card hover:bg-card/80 border border-border p-5 rounded-2xl flex flex-col gap-3 transition-all active:scale-95 group">
-              <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center text-primary-foreground group-hover:bg-primary transition-colors">
-                <ImageIcon className="w-5 h-5" />
-              </div>
-              <div className="text-left">
-                <span className="block font-bold text-lg">Describe</span>
-                <span className="text-xs text-muted-foreground">Scene, Objects</span>
-              </div>
-            </a>
+          <Link href="/camera?mode=scene" className="bg-card hover:bg-card/80 border border-border p-5 rounded-2xl flex flex-col gap-3 transition-all active:scale-95 group">
+            <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center text-primary-foreground group-hover:bg-primary transition-colors">
+              <ImageIcon className="w-5 h-5" />
+            </div>
+            <div className="text-left">
+              <span className="block font-bold text-lg">Describe</span>
+              <span className="text-xs text-muted-foreground">Scene, Objects</span>
+            </div>
           </Link>
         </div>
 

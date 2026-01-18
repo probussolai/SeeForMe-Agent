@@ -61,18 +61,14 @@ export function Layout({ children, showBack = false, showNav = true }: LayoutPro
         {/* Navigation Bar (Optional) */}
         {showNav && (
           <nav className="h-20 px-6 flex items-center justify-around bg-card border-t border-border z-50">
-            <Link href="/">
-              <a className={`flex flex-col items-center gap-1 p-2 rounded-xl transition-all ${location === '/' ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}>
-                <Home className="w-6 h-6" />
-                <span className="text-xs font-medium">Home</span>
-              </a>
+            <Link href="/" className={`flex flex-col items-center gap-1 p-2 rounded-xl transition-all ${location === '/' ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}>
+              <Home className="w-6 h-6" />
+              <span className="text-xs font-medium">Home</span>
             </Link>
             
             <div className="relative -top-6">
-              <Link href="/camera">
-                <a className="w-16 h-16 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-lg shadow-primary/25 hover:scale-105 active:scale-95 transition-all border-4 border-background">
-                  <Mic className="w-8 h-8" />
-                </a>
+              <Link href="/camera" className="w-16 h-16 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-lg shadow-primary/25 hover:scale-105 active:scale-95 transition-all border-4 border-background">
+                <Mic className="w-8 h-8" />
               </Link>
             </div>
 
