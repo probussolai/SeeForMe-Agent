@@ -150,6 +150,100 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/rewrite-text", async (req: Request, res: Response) => {
+    try {
+      const { text, tone } = req.body;
+
+      if (!text) {
+        return res.status(400).json({ error: "Text is required" });
+      }
+
+      const toneInstructions: Record<string, string> = {
+        professional: "Rewrite this text to sound more professional and formal, suitable for business communication.",
+        casual: "Rewrite this text to sound more casual and relaxed, like talking to a friend.",
+        simpler: "Rewrite this text using simpler words and shorter sentences, making it easier to understand.",
+        formal: "Rewrite this text in a more formal, official style suitable for official documents.",
+        shorter: "Rewrite this text to be more concise while keeping the main meaning.",
+        friendly: "Rewrite this text to sound warmer and more personal, with a friendly tone.",
+      };
+
+      const instruction = toneInstructions[tone] || toneInstructions.simpler;
+
+      const response = await openai.chat.completions.create({
+        model: "gpt-4o",
+        messages: [
+          { 
+            role: "system", 
+            content: `${instruction} Keep the same meaning but change the tone. Only output the rewritten text, nothing else.`
+          },
+          { role: "user", content: text },
+        ],
+        max_tokens: 1000,
+      });
+
+      const rewritten = response.choices[0]?.message?.content || text;
+      res.json({ rewritten });
+    } catch (error) {
+      console.error("Rewrite error:", error);
+      res.status(500).json({ error: "Failed to rewrite text" });
+    }
+  });
+
+  app.post("/api/translate", async (req: Request, res: Response) => {
+    try {
+      const { text, targetLanguage } = req.body;
+
+      if (!text || !targetLanguage) {
+        return res.status(400).json({ error: "Text and target language are required" });
+      }
+
+      const response = await openai.chat.completions.create({
+        model: "gpt-4o",
+        messages: [
+          { 
+            role: "system", 
+            content: `You are a professional translator. Translate the following text to ${targetLanguage}. Only output the translation, nothing else.`
+          },
+          { role: "user", content: text },
+        ],
+        max_tokens: 1000,
+      });
+
+      const translated = response.choices[0]?.message?.content || text;
+      res.json({ translated });
+    } catch (error) {
+      console.error("Translation error:", error);
+      res.status(500).json({ error: "Failed to translate text" });
+    }
+  });
+
+  app.post("/api/transcribe", async (req: Request, res: Response) => {
+    try {
+      const { audio } = req.body;
+
+      if (!audio) {
+        return res.status(400).json({ error: "Audio data is required" });
+      }
+
+      // Extract base64 data and convert to buffer
+      const base64Data = audio.split(",")[1] || audio;
+      const audioBuffer = Buffer.from(base64Data, "base64");
+
+      // Use OpenAI's toFile helper for Node compatibility
+      const audioFile = await openai.toFile(audioBuffer, "audio.webm", { type: "audio/webm" });
+
+      const response = await openai.audio.transcriptions.create({
+        model: "gpt-4o-mini-transcribe",
+        file: audioFile,
+      });
+
+      res.json({ text: response.text });
+    } catch (error) {
+      console.error("Transcription error:", error);
+      res.status(500).json({ error: "Failed to transcribe audio" });
+    }
+  });
+
   app.post("/api/conversations/:id/messages", async (req: Request, res: Response) => {
     try {
       const conversationId = parseInt(req.params.id);
